@@ -159,7 +159,7 @@ function renderApp(){
   const lfm=v.page==='leaf'&&LEAVES[v.leaf]&&String(LEAVES[v.leaf].tpl||'').indexOf('lf')===0;
   try{
     if(v.page==='dash')main=pageHome();else if(v.page==='leaf')main=pageLeaf();else if(v.page==='report')main=pageReport();
-    else if(v.page==='view')main=pageView();else if(v.page==='users')main=pageUsers();else if(v.page==='audit')main=pageAudit();else if(v.page==='settings')main=pageSettings();
+    else if(v.page==='view')main=pageView();else if(v.page==='glup')main=pageGlUp();else if(v.page==='users')main=pageUsers();else if(v.page==='audit')main=pageAudit();else if(v.page==='settings')main=pageSettings();
   }catch(e){main=`<div class="card">${esc(e.message)}</div>`}
   shell(`<div class="top"><button class="menubtn" onclick="A.toggleSide()" title="Show / hide menu">&#9776;</button><img class="toplogo" src="${LOGO}" alt="JB"><div><div class="t1">${APP.name} (${APP.short})</div><div class="small" style="opacity:.85">${APP.bank}</div></div><div class="sp"></div>
   <div class="who">${esc(u.name)} (${esc(u.id)})${o?'':'<br><b>'+ROLES[u.role]+'</b>'}</div><button onclick="run(A.logout)">Log out</button></div>
@@ -269,7 +269,7 @@ async function loadGrid(leaf,p){
   const by={};meta.reports.forEach(r=>by[r.office]=r);
   const n=kids.filter(k=>by[k.code]&&by[k.code].status==='SUBMITTED').length;
   let h=`<div class="note ${n===kids.length?'n-ok':'n-info'}"><b>${n} of ${kids.length}</b> branches have submitted for ${fmtPeriod(p)}.</div>
-  <div class="bar">${isArea()?`<button class="pri" onclick="run(A.consolidate)" ${n?'':'disabled'}>Make consolidated report from submitted branches</button>`:''}
+  <div class="bar">${isArea()&&leaf==='gl_branch'?`<button class="pri" onclick="go({page:'glup',period:'${p}'})">Upload branch data (Excel)</button>`:''}${isArea()?`<button class="pri" onclick="run(A.consolidate)" ${n?'':'disabled'}>Make consolidated report from submitted branches</button>`:''}
   <button onclick="A.csv()" ${n?'':'disabled'}>Download all submitted branches (Excel)</button><button onclick="A.printSummary()" ${n?'':'disabled'}>Print branch-wise summary</button></div>
   <div class="gscroll"><table><tr><th>Code</th><th>Branch</th><th>Status</th><th>Last saved</th><th>Submitted</th><th></th></tr>`;
   for(const k of kids){const r=by[k.code];const st=r?r.status:'NONE';

@@ -21,7 +21,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS loan_flow(office TEXT,id TEXT,status TEXT,out_no TEXT,out_date TEXT,in_no TEXT,in_date TEXT,ao TEXT,updated TEXT,updated_by TEXT,PRIMARY KEY(office,id))`,
   `CREATE TABLE IF NOT EXISTS loan_dec(office TEXT,id TEXT,seq INTEGER,dec TEXT,note TEXT,dec_date TEXT,at TEXT,by TEXT,PRIMARY KEY(office,id,seq))`,
   `CREATE TABLE IF NOT EXISTS ga_batches(id TEXT PRIMARY KEY,office TEXT,label TEXT,fname TEXT,head TEXT,rows TEXT,nrows INTEGER,uploaded TEXT,by TEXT)`,
-  `CREATE TABLE IF NOT EXISTS loan_files(fid TEXT PRIMARY KEY,office TEXT,id TEXT,seq INTEGER,name TEXT,mime TEXT,size INTEGER,data TEXT,at TEXT,by TEXT)`
+  `CREATE TABLE IF NOT EXISTS loan_files(fid TEXT PRIMARY KEY,office TEXT,id TEXT,seq INTEGER,name TEXT,mime TEXT,size INTEGER,data TEXT,at TEXT,by TEXT)`,
+  `CREATE TABLE IF NOT EXISTS report_hist(id INTEGER PRIMARY KEY AUTOINCREMENT,office TEXT,leaf TEXT,period TEXT,old_status TEXT,old_data TEXT,old_note TEXT,old_updated TEXT,old_updated_by TEXT,old_submitted TEXT,fname TEXT,at TEXT,by TEXT,undone TEXT)`
 ];
 const LF_SEL = "SELECT l.office,l.id,l.type,l.name,l.acct,l.updated,json_extract(l.data,'$.sa') AS sa,json_extract(l.data,'$.sl_ref') AS sl_ref,json_extract(l.data,'$.sl_date') AS sl_date,f.status,f.out_no,f.out_date,f.in_no,f.in_date FROM loan_forms l LEFT JOIN loan_flow f ON f.office=l.office AND f.id=l.id";
 async function lfDecInfo(db, office, id) {
@@ -239,6 +240,57 @@ async function handle(req, env) {
     const r = await db.prepare("UPDATE reports SET status='RETURNED',note=? WHERE office=? AND leaf=? AND period=? AND status='SUBMITTED'").bind(note, b.office, b.leaf, b.period).run();
     if (!r.meta || !r.meta.changes) return err('Only a submitted report can be returned.', 409);
     await audit(db, u.id, 'returned', b.office + ' ' + b.leaf + ' ' + b.period + ': ' + note);
+    return json({ ok: true });
+  }
+  // ---------- At a glance: Area Office uploads a branch's figures from a file ----------
+  // The previous figures (if any) are kept in report_hist so an upload can be undone.
+  if (p === '/glance/upload' && m === 'PUT') {
+    if (u.role !== 'AREA') return err('Only the Area Office can upload branch data.', 403);
+    const b = await body(req), leaf = 'gl_branch';
+    if (!ID_RE.test(b.office || '') || !PERIOD_RE.test(b.period || '')) return err('Bad request.');
+    const o = await db.prepare('SELECT level,parent FROM offices WHERE code=?').bind(b.office).first();
+    const own = b.office === u.office;
+    if (!o || (!own && (o.level !== 'BR' || !await canRead(db, u, b.office)))) return err('Not allowed for this office.', 403);
+    const data = JSON.stringify(b.data || {});
+    if (data.length > MAX_DATA) return err('Report is too large.');
+    const old = await db.prepare('SELECT * FROM reports WHERE office=? AND leaf=? AND period=?').bind(b.office, leaf, b.period).first();
+    if (old && !b.replace) return err('This office already has a report for this month. Tick Replace to overwrite it.', 409);
+    if (own && old && old.status === 'SUBMITTED') return err('Your own report for this month is already submitted (final).', 409);
+    const t = iso(), st = own ? 'DRAFT' : 'SUBMITTED', fname = String(b.fname || '').slice(0, 150);
+    await db.batch([
+      db.prepare('INSERT INTO report_hist(office,leaf,period,old_status,old_data,old_note,old_updated,old_updated_by,old_submitted,fname,at,by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(b.office, leaf, b.period, old ? old.status : null, old ? old.data : null, old ? old.note : null, old ? old.updated : null, old ? old.updated_by : null, old ? old.submitted : null, fname, t, u.id),
+      db.prepare(`INSERT INTO reports(office,leaf,period,status,data,note,updated,updated_by,submitted) VALUES(?,?,?,?,?,NULL,?,?,?)
+        ON CONFLICT(office,leaf,period) DO UPDATE SET status=excluded.status,data=excluded.data,note=NULL,updated=excluded.updated,updated_by=excluded.updated_by,submitted=excluded.submitted`)
+        .bind(b.office, leaf, b.period, st, data, t, u.id, own ? null : t)
+    ]);
+    await audit(db, u.id, 'glance uploaded', b.office + ' ' + b.period + (old ? ' (replaced ' + old.status + ')' : '') + (fname ? ' from ' + fname : ''));
+    return json({ ok: true, status: st, replaced: old ? old.status : null });
+  }
+  if (p === '/glance/hist' && m === 'GET') {
+    if (u.role !== 'AREA') return err('Not allowed.', 403);
+    const period = url.searchParams.get('period');
+    if (!PERIOD_RE.test(period || '')) return err('Bad period.');
+    const rows = (await db.prepare("SELECT id,office,period,old_status,fname,at,by,undone FROM report_hist WHERE leaf='gl_branch' AND period=? ORDER BY id DESC LIMIT 200").bind(period).all()).results;
+    const r = await readable(db, u);
+    return json({ hist: rows.filter(x => r.has(x.office)) });
+  }
+  if (p === '/glance/undo' && m === 'POST') {
+    if (u.role !== 'AREA') return err('Not allowed.', 403);
+    const b = await body(req);
+    const h = await db.prepare('SELECT * FROM report_hist WHERE id=?').bind(Number(b.id) || 0).first();
+    if (!h || h.leaf !== 'gl_branch' || !await canRead(db, u, h.office)) return err('Not found.', 404);
+    if (h.undone) return err('This upload was already undone.', 409);
+    const later = await db.prepare('SELECT id FROM report_hist WHERE office=? AND leaf=? AND period=? AND id>? AND undone IS NULL').bind(h.office, h.leaf, h.period, h.id).first();
+    if (later) return err('A later upload for this office and month exists. Undo that one first.', 409);
+    const cur = await db.prepare('SELECT updated FROM reports WHERE office=? AND leaf=? AND period=?').bind(h.office, h.leaf, h.period).first();
+    if (!cur || cur.updated !== h.at) return err('This report was changed after the upload, so it cannot be undone automatically.', 409);
+    const t = iso();
+    const restore = h.old_status
+      ? db.prepare('UPDATE reports SET status=?,data=?,note=?,updated=?,updated_by=?,submitted=? WHERE office=? AND leaf=? AND period=?').bind(h.old_status, h.old_data, h.old_note, h.old_updated, h.old_updated_by, h.old_submitted, h.office, h.leaf, h.period)
+      : db.prepare('DELETE FROM reports WHERE office=? AND leaf=? AND period=?').bind(h.office, h.leaf, h.period);
+    await db.batch([restore, db.prepare('UPDATE report_hist SET undone=? WHERE id=?').bind(t, h.id)]);
+    await audit(db, u.id, 'glance upload undone', h.office + ' ' + h.period);
     return json({ ok: true });
   }
   // all submitted reports under this office, with data (for consolidation and Excel)
