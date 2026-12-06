@@ -205,7 +205,7 @@ function pageGlUp(){
     <p class="muted small" style="margin:10px 0 0">Any Bangla font works: Bijoy (SutonnyMJ and other Bijoy fonts) is converted to Unicode automatically. Bangla or English digits both work.
     One file per branch, or one file with one sheet per branch. The branch is found from the file name, sheet name or the branch name written in the sheet; check it before saving.</p></div>
   <div id="gu_list" style="margin-top:14px"></div><div id="gu_rev"></div>
-  <div class="card" style="margin-top:14px"><h3 style="margin-top:0">Upload history for this month</h3><div id="gu_hist" class="muted small">Loading...</div></div>`;
+  <div class="card" style="margin-top:14px"><h3 style="margin-top:0">Upload and edit history for this month</h3><div id="gu_hist" class="muted small">Loading...</div></div>`;
 }
 async function guLoad(){
   const [m,h]=await Promise.all([api('/reports?leaf=gl_branch&period='+GU.period),api('/glance/hist?period='+GU.period)]);
@@ -289,9 +289,9 @@ function guHist(){
   const el=$('#gu_hist');if(!el)return;
   if(!GU.hist.length){el.textContent='No uploads for this month yet.';return}
   const live={};GU.hist.forEach(h=>{if(!h.undone&&!(h.office in live))live[h.office]=h.id});
-  el.innerHTML=`<div class="gscroll"><table><tr><th>When</th><th>Office</th><th>File</th><th>Before upload</th><th></th></tr>${GU.hist.map(h=>`<tr><td>${fmtDT(h.at)}</td><td>${esc(officeName(h.office))}</td><td>${esc(h.fname||'')}</td><td>${h.old_status?STATUS_TXT[h.old_status]:'No report'}</td>
+  el.innerHTML=`<div class="gscroll"><table><tr><th>When</th><th>Office</th><th>File / action</th><th>Before</th><th></th></tr>${GU.hist.map(h=>`<tr><td>${fmtDT(h.at)}</td><td>${esc(officeName(h.office))}</td><td>${esc(h.fname||'')}</td><td>${h.old_status?STATUS_TXT[h.old_status]:'No report'}</td>
   <td>${h.undone?'<span class="muted">Undone '+fmtDT(h.undone)+'</span>':live[h.office]===h.id?`<button class="sm dan" onclick="run(()=>guUndo(${h.id}))">Undo</button>`:''}</td></tr>`).join('')}</table></div>
-  <p class="muted" style="margin:6px 0 0">Undo puts back exactly what was there before the upload (or removes the report if there was none).</p>`;
+  <p class="muted" style="margin:6px 0 0">Undo puts back exactly what was there before that upload or edit (or removes the report if there was none).</p>`;
 }
 async function guUndo(id){
   const h=GU.hist.find(x=>x.id===id);

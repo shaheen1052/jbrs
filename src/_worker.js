@@ -267,6 +267,30 @@ async function handle(req, env) {
     await audit(db, u.id, 'glance uploaded', b.office + ' ' + b.period + (old ? ' (replaced ' + old.status + ')' : '') + (fname ? ' from ' + fname : ''));
     return json({ ok: true, status: st, replaced: old ? old.status : null });
   }
+  // Area Office edits a branch's At a glance directly (submitted reports, or a branch with no report yet).
+  // A draft or returned report belongs to the branch while it works on it, so it is not edited here.
+  if (p === '/glance/edit' && m === 'PUT') {
+    if (u.role !== 'AREA') return err('Only the Area Office can edit branch data.', 403);
+    const b = await body(req), leaf = 'gl_branch';
+    if (!ID_RE.test(b.office || '') || !PERIOD_RE.test(b.period || '')) return err('Bad request.');
+    const o = await db.prepare('SELECT level FROM offices WHERE code=?').bind(b.office).first();
+    if (!o || o.level !== 'BR' || b.office === u.office || !await canRead(db, u, b.office)) return err('Not allowed for this office.', 403);
+    const data = JSON.stringify(b.data || {});
+    if (data.length > MAX_DATA) return err('Report is too large.');
+    const old = await db.prepare('SELECT * FROM reports WHERE office=? AND leaf=? AND period=?').bind(b.office, leaf, b.period).first();
+    if (old && old.status !== 'SUBMITTED') return err('The branch is still working on this report (' + (old.status === 'RETURNED' ? 'returned for correction' : 'draft') + '). It can be edited here after the branch submits it.', 409);
+    if (old && b.base && old.updated !== b.base) return err('This report was changed by someone else after you opened it. Open it again to see the latest figures.', 409);
+    const t = iso();
+    await db.batch([
+      db.prepare('INSERT INTO report_hist(office,leaf,period,old_status,old_data,old_note,old_updated,old_updated_by,old_submitted,fname,at,by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(b.office, leaf, b.period, old ? old.status : null, old ? old.data : null, old ? old.note : null, old ? old.updated : null, old ? old.updated_by : null, old ? old.submitted : null, 'Edited by Area Office', t, u.id),
+      db.prepare(`INSERT INTO reports(office,leaf,period,status,data,note,updated,updated_by,submitted) VALUES(?,?,?,'SUBMITTED',?,NULL,?,?,?)
+        ON CONFLICT(office,leaf,period) DO UPDATE SET data=excluded.data,updated=excluded.updated,updated_by=excluded.updated_by`)
+        .bind(b.office, leaf, b.period, data, t, u.id, old ? old.submitted : t)
+    ]);
+    await audit(db, u.id, 'glance edited', b.office + ' ' + b.period);
+    return json({ ok: true, updated: t });
+  }
   if (p === '/glance/hist' && m === 'GET') {
     if (u.role !== 'AREA') return err('Not allowed.', 403);
     const period = url.searchParams.get('period');

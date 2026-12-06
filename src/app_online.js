@@ -274,7 +274,7 @@ async function loadGrid(leaf,p){
   <div class="gscroll"><table><tr><th>Code</th><th>Branch</th><th>Status</th><th>Last saved</th><th>Submitted</th><th></th></tr>`;
   for(const k of kids){const r=by[k.code];const st=r?r.status:'NONE';
     h+=`<tr><td>${esc(k.code)}</td><td class="bn">${esc(k.nameBn||k.name)}</td><td><span class="badge b-${st}">${STATUS_TXT[st]}</span>${r&&r.note&&st==='RETURNED'?`<div class="muted small">${esc(r.note)}</div>`:''}</td><td class="small">${r?fmtDT(r.updated):''}</td><td class="small">${r&&st==='SUBMITTED'?fmtDT(r.submitted):''}</td>
-    <td style="white-space:nowrap">${st==='SUBMITTED'?`<button class="sm" onclick="go({page:'view',office:'${k.code}',leaf:'${leaf}',period:'${p}'})">View</button> <button class="sm dan" onclick="A.returnPrompt('${k.code}','${leaf}','${p}')">Return</button>`:''}</td></tr>`}
+    <td style="white-space:nowrap">${st==='SUBMITTED'?`<button class="sm" onclick="go({page:'view',office:'${k.code}',leaf:'${leaf}',period:'${p}'})">View</button> `:''}${isArea()&&leaf==='gl_branch'&&(st==='SUBMITTED'||st==='NONE')?`<button class="sm" onclick="run(()=>A.aeOpen('${k.code}','${p}'))">Edit</button> `:''}${st==='SUBMITTED'?`<button class="sm dan" onclick="A.returnPrompt('${k.code}','${leaf}','${p}')">Return</button>`:''}</td></tr>`}
   h+='</table></div>';
   if(n)h+=`<h3>Branch-wise summary (কোটি টাকায়)</h3><div class="gscroll">${summaryTable(col.reports,p)}</div>`;
   const g=$('#grid');if(g)g.innerHTML=h;
@@ -318,21 +318,23 @@ function carryFrom(o0,prevP,p){
   Object.keys(g).forEach(k=>{if(g[k]===undefined)delete g[k]});
   return{g,g9:[],same:false};
 }
-const canEdit=r=>!isDiv()&&(r.status==='NEW'||r.status==='DRAFT'||r.status==='RETURNED');
+const canEdit=r=>!isDiv()&&(!!r.aedit||r.status==='NEW'||r.status==='DRAFT'||r.status==='RETURNED');
 function pageReport(){
   const r=S.cur;if(!r)return'<div class="card">Report not open.</div>';
   const l=LEAVES[r.leaf],ed=canEdit(r);
   let h=`<div class="muted small"><a class="lk" onclick="go({page:'leaf',leaf:'${r.leaf}',period:'${r.period}'})">${esc(l.pillar)} / ${esc(l.title)}</a></div>
-  <h2><span class="bn">এক নজরে &middot; ${bnPeriod(r.period)}</span> <span class="badge b-${r.status==='NEW'?'NONE':r.status}">${r.status==='NEW'?'New':STATUS_TXT[r.status]}</span> <span id="saveState" class="muted small"></span></h2>
+  ${r.aedit?`<div class="note n-warn"><b>Area Office editing ${esc(officeName(r.office))}.</b> Changes are saved straight into the branch's report and stay <b>Submitted</b>. The figures before each save are kept; Undo is on the <a class="lk" onclick="go({page:'glup',period:'${r.period}'})">Upload branch data</a> page (history at the bottom).</div>`:''}
+  <h2><span class="bn">${r.aedit?esc(office(r.office)?.nameBn||officeName(r.office))+' &middot; ':''}এক নজরে &middot; ${bnPeriod(r.period)}</span> <span class="badge b-${r.status==='NEW'?'NONE':r.status}">${r.status==='NEW'?'New':STATUS_TXT[r.status]}</span> <span id="saveState" class="muted small"></span></h2>
   ${r.status==='RETURNED'?`<div class="note n-warn"><b>Returned by Area Office:</b> ${esc(r.note)}</div>`:''}
-  ${r.status==='SUBMITTED'?`<div class="note n-ok">Submitted on ${fmtDT(r.submitted)}. It is locked; ${isBranch()?'the Area Office can return it if a correction is needed.':'it is final.'}</div>`:''}
+  ${r.status==='SUBMITTED'&&!r.aedit?`<div class="note n-ok">Submitted on ${fmtDT(r.submitted)}. It is locked; ${isBranch()?'the Area Office can return it if a correction is needed.':'it is final.'}</div>`:''}
   ${r.sources?`<div class="note n-info">Consolidated from ${r.sources.length} submitted branch report(s).</div>`:''}`;
   h+=renderGlance(r,ed);
   const b=[];
-  if(ed){b.push(`<button onclick="run(A.save)">Save</button>`,`<button class="pri" onclick="run(A.submit)">Save and submit${isArea()?' (final)':' to Area Office'}</button>`)}
+  if(ed&&r.aedit)b.push(`<button class="pri" onclick="run(A.save)">Save changes</button>`,`<button onclick="go({page:'leaf',leaf:'gl_branch',period:'${r.period}'})">Back to branch status</button>`);
+  else if(ed){b.push(`<button onclick="run(A.save)">Save</button>`,`<button class="pri" onclick="run(A.submit)">Save and submit${isArea()?' (final)':' to Area Office'}</button>`)}
   b.push(`<button onclick="A.printCur()">Print</button>`);
   h+=`<div class="bar">${b.join('')}</div>`;
-  if(ed){clearInterval(S.autoTimer);S.autoTimer=setInterval(()=>{if(S.dirty)run(()=>A.save(true))},60000)}
+  if(ed&&!r.aedit){clearInterval(S.autoTimer);S.autoTimer=setInterval(()=>{if(S.dirty)run(()=>A.save(true))},60000)}
   return h;
 }
 const _gset=A.gset,_g9set=A.g9set,_g9add=A.g9add,_g9del=A.g9del;
@@ -341,6 +343,7 @@ A.g9add=()=>{_g9add();markDirty()};A.g9del=i=>{_g9del(i);markDirty()};
 function markDirty(){S.dirty=true;const s=$('#saveState');if(s)s.textContent='Unsaved changes'}
 A.save=async quiet=>{
   const r=S.cur;if(!r||!canEdit(r))return;
+  if(r.aedit)return A.aeSave(quiet);
   await api('/report',{method:'PUT',body:{leaf:r.leaf,period:r.period,data:{g:r.g,g9:r.g9,sources:r.sources||undefined}}});
   if(r.status==='NEW')r.status='DRAFT';S.dirty=false;
   const s=$('#saveState');if(s)s.textContent='Saved '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
@@ -366,6 +369,32 @@ A.consolidate=async()=>{
   toast('Consolidated from '+c.list.length+' branches.'+(kids.length?' Not yet submitted: '+kids.length+'.':'')+' Click Save to keep it.');
 };
 
+/* ---------- Area Office edits a branch's At a glance ---------- */
+A.aeOpen=async(o,p)=>{
+  const j=await api('/report?office='+encodeURIComponent(o)+'&leaf=gl_branch&period='+p);
+  let r;
+  if(j.report){
+    if(j.report.status!=='SUBMITTED'||!j.report.data)throw new Error(officeName(o)+' is still working on this report. It can be edited after the branch submits it.');
+    r={office:o,leaf:'gl_branch',period:p,status:'SUBMITTED',aedit:true,base:j.report.updated,submitted:j.report.submitted,g:j.report.data.g||{},g9:j.report.data.g9||[]};
+  }else{
+    r={office:o,leaf:'gl_branch',period:p,status:'SUBMITTED',aedit:true,base:null,isNew:true,g:{},g9:[]};
+    const list=await api('/reports?leaf=gl_branch&office='+encodeURIComponent(o));
+    const prev=list.reports.filter(x=>x.period<p&&x.status==='SUBMITTED').sort((a,b)=>b.period.localeCompare(a.period))[0];
+    if(prev){const pj=await api('/report?office='+encodeURIComponent(o)+'&leaf=gl_branch&period='+prev.period);if(pj.report&&pj.report.data){const cf=carryFrom(pj.report.data,prev.period,p);r.g=cf.g;r.g9=cf.g9;toast('No report yet for '+fmtPeriod(p)+'. Figures carried from '+fmtPeriod(prev.period)+'; update them.')}}
+  }
+  S.cur=r;S.dirty=false;S.view={page:'report',leaf:'gl_branch',period:p};renderApp();window.scrollTo(0,0);
+};
+A.aeSave=async quiet=>{
+  const r=S.cur;
+  r.g9=(r.g9||[]).filter(z=>['acc','type','amt','date'].some(k=>String(z[k]||'').trim()));
+  if(r.isNew&&quiet!==true&&!confirm('Create the '+fmtPeriod(r.period)+' report for '+officeName(r.office)+'? It will be marked Submitted.'))return;
+  if(r.isNew&&quiet===true)return;
+  const j=await api('/glance/edit',{method:'PUT',body:{office:r.office,period:r.period,data:{g:r.g,g9:r.g9},base:r.base}});
+  r.base=j.updated;r.isNew=false;S.dirty=false;
+  const s=$('#saveState');if(s)s.textContent='Saved '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+  if(quiet!==true)toast(officeName(r.office)+': changes saved.');
+};
+
 /* ---------- view another office's report ---------- */
 function pageView(){S.view.after=A.loadView;return`<div id="vbody" class="card muted">Loading...</div>`}
 A.loadView=async()=>{
@@ -376,7 +405,7 @@ A.loadView=async()=>{
   $('#vbody').outerHTML=`<div class="muted small"><a class="lk" onclick="go({page:'leaf',leaf:'${v.leaf}',period:'${v.period}'})">Back to branch status</a></div>
   <h2><span class="bn">${esc(office(v.office)?.nameBn||officeName(v.office))} &middot; এক নজরে &middot; ${bnPeriod(v.period)}</span></h2>
   <div class="note n-ok">Submitted on ${fmtDT(r.submitted)}.</div>${renderGlance(r,false)}
-  <div class="bar"><button onclick="A.printView()">Print</button>${r.status==='SUBMITTED'&&!isBranch()?`<button class="dan" onclick="A.returnPrompt('${v.office}','${v.leaf}','${v.period}')">Return for correction</button>`:''}</div>`;
+  <div class="bar"><button onclick="A.printView()">Print</button>${r.status==='SUBMITTED'&&isArea()&&v.leaf==='gl_branch'?`<button class="pri" onclick="run(()=>A.aeOpen('${v.office}','${v.period}'))">Edit</button>`:''}${r.status==='SUBMITTED'&&!isBranch()?`<button class="dan" onclick="A.returnPrompt('${v.office}','${v.leaf}','${v.period}')">Return for correction</button>`:''}</div>`;
 };
 
 /* ---------- printing ---------- */
