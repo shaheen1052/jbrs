@@ -1740,10 +1740,11 @@ const guYears=v=>v.length>0&&v.every(x=>Number.isInteger(x)&&x>=1990&&x<=2100);
 const guStr=n=>String(+n.toFixed(6));
 function guDate(v){
   if(v instanceof Date&&!isNaN(v))return v.getFullYear()+'-'+String(v.getMonth()+1).padStart(2,'0')+'-'+String(v.getDate()).padStart(2,'0');
-  const t=String(v==null?'':v).replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d)).trim();
-  let m=t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/);
-  if(m){let y=+m[3];if(y<100)y+=2000;return y+'-'+String(m[2]).padStart(2,'0')+'-'+String(m[1]).padStart(2,'0')}
-  m=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
+  if(typeof v==='number'&&v>20000&&v<80000){const d=new Date(Math.round((v-25569)*864e5));return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+String(d.getUTCDate()).padStart(2,'0')}
+  const t=String(v==null?'':v).replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d));
+  let m=t.match(/(\d{4})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})/);if(m)return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
+  m=t.match(/(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{2,4})/);
+  if(m){let y=+m[3];if(y<100)y+=2000;if(+m[2]>=1&&+m[2]<=12&&+m[1]>=1&&+m[1]<=31)return y+'-'+String(m[2]).padStart(2,'0')+'-'+String(m[1]).padStart(2,'0')}
   return '';
 }
 
@@ -1751,10 +1752,12 @@ function guDate(v){
 function guGrid(ws){
   if(!ws||!ws['!ref'])return[];
   const R=XLSX.utils.decode_range(ws['!ref']),out=[],texts=[];
+  // cells hidden under a merged cell keep old values in some files: ignore them
+  const hid=new Set();(ws['!merges']||[]).forEach(m=>{for(let r=m.s.r;r<=m.e.r;r++)for(let c=m.s.c;c<=m.e.c;c++)if(r!==m.s.r||c!==m.s.c)hid.add(r+','+c)});
   for(let r=R.s.r;r<=Math.min(R.e.r,R.s.r+400);r++){
     const row=[];
     for(let c=R.s.c;c<=Math.min(R.e.c,R.s.c+60);c++){
-      const cell=ws[XLSX.utils.encode_cell({r,c})];
+      const cell=hid.has(r+','+c)?null:ws[XLSX.utils.encode_cell({r,c})];
       if(!cell||cell.v===undefined||cell.v===null){row.push('');continue}
       if(cell.t==='n'){let n=cell.v;if(cell.z&&String(cell.z).includes('%'))n=n*100;row.push(n);continue}
       if(cell.t==='d'||cell.v instanceof Date){row.push(cell.v);continue}
@@ -1774,16 +1777,16 @@ function guGrid(ws){
 // each: [key, [all terms that must appear in the normalised label]], most specific first
 const GU_S1=[['acc',['হিসাবখোলা']],['clr',['শ্রেনিকৃত','হার']],['clc',['শ্রেনিকৃত','নগদ']],['woc',['অবলোপন','আদায']],['wo',['অবলোপন']],
  ['cl',['শ্রেনিকৃত']],['clo',['অন্যান্যমাধ্যম']],['clt',['মোটআদায']],['dep',['আমানত']],['adv',['অগ্রিম']],['op',['পরিচালন']],
- ['imp',['আমদানি']],['exp',['রপ্তানি']],['rem',['রেমিট']],['nii',['বহির্ভ']],['auto',['অটোচালান']],['dc',['ডেবিট']],['cc',['ক্রেডিট']],
+ ['imp',['আমদানি']],['exp',['রপ্তানি']],['rem',['রেমিট']],['nii',['বহির্ভ']],['nii',['সুদব','আয']],['nii',['বহি','আয']],['auto',['অটোচালান']],['dc',['ডেবিট']],['cc',['ক্রেডিট']],
  ['ej',['জনতা']],['qr',['কিউআর']],['qr',['QR']]];
 const GU_S5=[['cm1',['বানিজ্যিক']],['cm2',['কার্যকরী']],['cm2',['সিসি']],['cm3',['ট্রেডিং']],['cm4',['সেবা']],['cmT',['মোট']],['wom',['মহিলা']],
  ['job',['চাকুর']],['job',['চাকরি']],['cgs',['CGS']],['cgs',['গ্যারান্টি']],['sup',['Start Up']],['sup',['StartUp']],['sup',['Start-Up']],['sup',['স্টার্ট']],['sag',['কৃষি']],['oth',['অন্যান্য']]];
 const GU_S6=[['cur',['চলতি']],['sav',['সঞ্চযিহিসাব']],['snd',['এসএনডি']],['snd',['SND']],['fdr',['স্থাযি']],['smart',['স্মার্ট']],['npd',['দ্বিগুন']],
  ['jbs',['আমারসঞ্চয']],['dps',['পেনসন']],['koti',['কোটিপতি']],['stu',['স্টুডেন্ট']],['hajj',['হজ্ব']],['hajj',['হজ']],['umr',['ওমরা']],['oth',['অন্যান্য']],['tot',['মোট']]];
 const GU_S7=[['wo',['অবলোপন']],['cl',['শ্রেনিকৃত']],['tot',['মোট']]];
-const GU_SEC=[[1,['ব্যবসাযিকসুচক']],[2,['আমানতেরমিস্রন']],[3,['কস্টঅবফান্ড']],[4,['ADR']],[4,['স্টাফঋনব্যতিত']],[5,['অগ্রিমসংক্রান্ত']],[6,['নতুনহিসাবখোলা']],
- [7,['অবলোপনকৃতঋনআদায']],[8,['বিআরপিডি']],[8,['BRPD']],[9,['নতুনঋনহিসাবেরতথ্য']]];
-const GU_HEAD=[['h.join',['প্রধানহিসাবেযোগদান']],['h.bjoin',['ব্যাংকেযোগদানেরতারিখ']],['h.bdesig',['যোগদানকালিনপদবি']],['h.name',['প্রধানেরনাম']],
+const GU_SEC=[[1,['ব্যবসাযিকসুচক']],[2,['আমানতেরমিস্রন']],[3,['কস্টঅবফান্ড']],[4,['ADR']],[5,['অগ্রিমসংক্রান্ত']],[6,['নতুনহিসাবখোলা']],
+ [7,['অবলোপনকৃতঋনআদায']],[8,['বিআরপিডি']],[8,['BRPD']],[9,['নতুনঋনহিসাবেরতথ্য']],[4,['স্টাফঋনব্যতিত']]];
+const GU_HEAD=[['h.bdesig',['যোগদানকালিনপদবি']],['h.join',['প্রধানহিসাবেযোগদান']],['h.bjoin',['ব্যাংকেযোগদানেরতারিখ']],['h.bdesig',['যোগদানকালিনপদবি']],['h.name',['প্রধানেরনাম']],['h.name',['সাখাপ্রধানের']],
  ['h.org',['অর্গানোগ্রাম']],['h.now',['বিদ্যমানজনবল']],['h.grade',['গ্রেড']]];
 const GU_TC={};
 const guTerm=t=>GU_TC[t]||(GU_TC[t]=/^[\x20-\x7e]+$/.test(t)?[guNz(t),guNz(bj2u(t))]:[guNz(t)]);
@@ -1800,7 +1803,7 @@ function guParse(A){
   // section of each row: a row whose text names a section starts it
   const sec=[];let cur=0;
   for(let r=0;r<A.length;r++){
-    for(let c=0;c<A[r].length;c++){const n=N[r][c];if(n&&n.length<160){const s=guHit(n,GU_SEC);if(s&&(s===1||s>cur||n.length>14)){cur=s;break}}}
+    for(let c=0;c<A[r].length;c++){const n=N[r][c];if(n&&n.length<160){const s=guHit(n,GU_SEC);if(s&&s>cur){cur=s;break}}}
     sec.push(cur);
   }
   const isHead=r=>N[r].some(n=>n&&n.length<160&&guHit(n,GU_SEC));
@@ -1817,11 +1820,13 @@ function guParse(A){
   for(let r=0;r<A.length&&(sec[r]===0||sec[r]===1)&&r<60;r++)for(let c=0;c<A[r].length;c++){
     const n=N[r][c];if(!n||n.length>80||used.has(r+','+c))continue;const k=guHit(n,GU_HEAD);if(!k||g[k])continue;
     const raw=txt(r,c),i=raw.search(/[:ঃ]/);let v=i>=0?raw.slice(i+1).trim():'';
+    if(k==='h.name'&&!guHas(n,'প্রধানেরনাম'))v=raw.replace(/^.*?প্রধানের\s*(নাম|না|ন)?\s*/,'').trim();
     if(!v){for(let cc=c+1;cc<A[r].length;cc++)if(A[r][cc]!==''){v=A[r][cc];used.add(r+','+cc);break}}
     if(v===''&&A[r+1]&&A[r+1][c]!==''&&!guHit(N[r+1][c]||'',GU_HEAD)){v=A[r+1][c];used.add((r+1)+','+c)}
     if(v==='')continue;
-    if(k==='h.join'||k==='h.bjoin'){const d=guDate(v);if(d)g[k]=d}
-    else if(k==='h.org'||k==='h.now'){const x=guNum(v);if(!isNaN(x))g[k]=guStr(x)}
+    if(k==='h.join'||k==='h.bjoin'){const d=guDate(v);if(d)g[k]=d;
+      if(k==='h.bjoin'&&!g['h.bdesig']){const rest=String(v).replace(/[০-৯\d]{1,2}\s*[\/.\-]\s*[০-৯\d]{1,2}\s*[\/.\-]\s*[০-৯\d]{2,4}/,'').replace(/^[\s,;:ঃ\-–]+|[\s,;]+$/g,'').replace(/^(ইং|খ্রি)\.?[\s,;:\-–]*/,'').trim();if(rest&&/[^\d\s]/.test(rest))g['h.bdesig']=rest}}
+    else if(k==='h.org'||k==='h.now'){const m=String(v).replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d)).match(/\d+/);if(m)g[k]=String(+m[0])}
     else g[k]=v instanceof Date?guDate(v):String(v).trim();
   }
   // generic labelled table
@@ -1856,10 +1861,14 @@ function guParse(A){
         if(vals.length&&!guYears(vals)){YC.slice(3-vals.length).forEach((y,i)=>set(key+'.'+y,vals[i]));return}}}};
   sideBySide(3,'cof');sideBySide(4,'adr');
   // 5. loans: staff / agri, then CMSME etc. (5 columns)
-  for(const r of rowsOf(5)){const cs=N[r].findIndex(n=>guHas(n,'স্টাফলোন')||guHas(n,'স্টাফঋন'));
-    if(cs<0)continue;const ca=N[r].findIndex(n=>guHas(n,'কৃষি'));
-    for(let rr=r+1;rr<Math.min(A.length,r+4);rr++){if(!isNaN(numAt(rr,cs))||(ca>=0&&!isNaN(numAt(rr,ca)))){set('l5.staff',numAt(rr,cs));if(ca>=0)set('l5.agri',numAt(rr,ca));break}}
-    break}
+  {const rs=rowsOf(5);
+   const valNear=(r,c)=>{for(let cc=c+1;cc<A[r].length;cc++){const v=A[r][cc];if(v==='')continue;const x=guNum(v);if(!isNaN(x))return x;break}
+     for(let rr=r+1;rr<Math.min(A.length,r+3);rr++){const x=numAt(rr,c);if(!isNaN(x))return x;if(A[rr][c]!=='')break}return NaN};
+   for(const r of rs){const n=N[r];
+     const cs=n.findIndex(x=>(guHas(x,'স্টাফলোন')||guHas(x,'স্টাফঋন'))&&!guHas(x,'বাদে')&&!guHas(x,'কৃষি'));
+     if(cs<0)continue;
+     const ca=n.findIndex(x=>guHas(x,'কৃষি')&&!guHas(x,'বাদে')&&!guHas(x,'স্টাফ'));
+     set('l5.staff',valNear(r,cs));if(ca>=0)set('l5.agri',valNear(r,ca));break}}
   const l5rows=bodyOf(5).filter(r=>!N[r].some(n=>guHas(n,'স্টাফলোন')));
   {const hits=[];for(const r of l5rows){const h=labelAt(r,GU_S5);if(h&&!hits.some(x=>x.k===h.k))hits.push({...h,r})}
    if(hits.length){const lc=Math.max(...hits.map(h=>h.c)),cs=cols(hits.map(h=>h.r),lc);
@@ -1868,7 +1877,7 @@ function guParse(A){
   for(const t of table(6,GU_S6,6))if(t.k!=='tot')S6C.forEach((q,i)=>set('na.'+t.k+'.'+q,t.v[i]));
   for(const t of table(7,GU_S7,8))if(t.k!=='tot')S7C.forEach((q,i)=>set('rc.'+t.k+'.'+q,t.v[i]));
   // 8. BRPD-23: first row with numbers
-  {const rs=rowsOf(8);for(const r of rs){const nums=A[r].map((v,c)=>({v,c})).filter(x=>x.v!==''&&guIsNum(x.v));
+  {const rs=bodyOf(8);for(const r of rs){const nums=A[r].map((v,c)=>({v,c})).filter(x=>x.v!==''&&guIsNum(x.v));
     if(nums.length){const cs=cols([r],nums[0].c-1);['sc','sa','pc','pa'].forEach((q,i)=>set('brpd.'+q,numAt(r,cs[i])));break}}}
   // 9. new loan accounts
   {const rs=rowsOf(9);const hr=rs.find(r=>N[r].some(n=>guHas(n,'হিসাবনম্বর')||guHas(n,'হিসাবনং')));
@@ -1877,29 +1886,37 @@ function guParse(A){
      for(let r=hr+1;r<A.length&&r<hr+400;r++){
        if(N[r].some(n=>n===guNz('মোট')||n===guNz('সর্বমোট')))break;
        if(sec[r]!==9&&sec[r]!==sec[hr])break;
-       const acc=cA>=0?A[r][cA]:'',amt=cM>=0?numAt(r,cM):NaN;
+       let acc=cA>=0?A[r][cA]:'',amt=cM>=0?numAt(r,cM):NaN,typ=cT>=0?String(A[r][cT]||'').trim():'';
+       if(cM>=0&&isNaN(amt)&&typeof A[r][cM]==='string'){const t=toEn(A[r][cM]),m=t.match(/-?\d[\d,]*(\.\d+)?/);if(m){amt=parseFloat(m[0].replace(/,/g,''));const rest=t.replace(m[0],'').replace(/^[\s()]+|[\s()]+$/g,'');if(rest)typ=(typ?typ+' ':'')+'('+rest+')'}}
+       if(typeof acc==='number'){acc=String(acc);if(/^\d{9,12}$/.test(acc))acc=acc.padStart(13,'0')}else acc=toEn(String(acc||'')).replace(/["'`‘’“”]/g,'').trim();
        if((acc===''||acc===undefined)&&isNaN(amt))continue;
        if(typeof acc==='string'&&!/\d/.test(acc)&&isNaN(amt))continue;
-       g9.push({acc:typeof acc==='number'?String(acc):String(acc||'').trim(),type:cT>=0?String(A[r][cT]||'').trim():'',amt:isNaN(amt)?'':guStr(amt),date:cD>=0?guDate(A[r][cD]):''});
+       g9.push({acc,type:typ,amt:isNaN(amt)?'':guStr(amt),date:cD>=0?guDate(A[r][cD]):''});
      }}}
+  let asOn='';for(let r=0;r<Math.min(A.length,12)&&!asOn;r++)for(const v of A[r])if(typeof v==='string'&&guHas(guNz(v),'একনজরে')){const d=guDate(v);if(d){asOn=d;break}}
   const nf=Object.keys(g).length;
-  return{g,g9,nf,miss:[...new Set(miss)]};
+  return{g,g9,nf,asOn,miss:[...new Set(miss)]};
 }
 
 /* ---------- which branch is this? ---------- */
+const guLev=(a,b)=>{if(!a||!b)return 0;const m=a.length,n=b.length;let p=Array.from({length:n+1},(_,i)=>i);
+  for(let i=1;i<=m;i++){const q=[i];for(let j=1;j<=n;j++)q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=q}
+  return 1-p[n]/Math.max(m,n)};
+const guBnKey=t=>guNz(String(t||'').replace(/^.*?নাম\s*[:ঃ]/,'').split(/শাখা|,|।|\|/)[0]).replace(/ং/g,'ঙ্').replace(/ঁ/g,'');
+const guEnKey=t=>String(t||'').toLowerCase().replace(/\.[a-z]+$/,'').split(/branch|,/)[0].replace(/\(.*?\)/g,'').replace(/[^a-z]/g,'');
 function guBranchOf(fname,sheet,A){
   const kids=childBranches();
-  const hay=[fname,sheet].join(' ');
-  const codes=(hay.match(/\d{3,5}/g)||[]);for(const c of codes){const k=kids.find(k=>k.code===c);if(k)return k.code}
-  const top=A.slice(0,10).map(r=>r.filter(c=>typeof c==='string').join(' ')).join(' ');
-  const H=guNz(hay+' '+top),He=(hay+' '+top).toLowerCase();
-  let best=null,bl=0;
+  for(const c of ([fname,sheet].join(' ').match(/\d{3,5}/g)||[])){const k=kids.find(k=>k.code===c||k.code===c.padStart(4,'0'));if(k&&c.length>=3)return k.code}
+  // Bangla branch name from the top rows of the sheet, English name from the file / sheet name
+  const tops=[];for(let r=0;r<Math.min(A.length,4);r++)for(const v of A[r])if(typeof v==='string'&&/[ঀ-৿]/.test(v)&&!guHas(guNz(v),'জনতাব্যাংক')&&!guHas(guNz(v),'একনজরে'))tops.push(guBnKey(v));
+  const ens=[fname.replace(/^[\d\s._-]+/,''),sheet].map(guEnKey).filter(Boolean);
+  let best='',bs=0;
   for(const k of kids){
-    const bn=guNz(String(k.nameBn||'').split(/শাখা|,/)[0]),en=String(k.name||'').toLowerCase().replace(/branch|corporate|\(.*?\)/g,'').trim();
-    if(bn&&bn.length>2&&H.includes(bn)&&bn.length>bl){best=k.code;bl=bn.length}
-    if(en&&en.length>2&&He.includes(en)&&en.length>bl){best=k.code;bl=en.length}
+    const kb=guBnKey(k.nameBn),ke=guEnKey(k.name);
+    const sc=Math.max(0,...tops.map(t=>guLev(t,kb)),...ens.map(e=>guLev(e,ke)));
+    if(sc>bs){bs=sc;best=k.code}
   }
-  return best||'';
+  return bs>=0.7?best:'';
 }
 
 /* ---------- page ---------- */
@@ -1933,7 +1950,7 @@ async function guPick(inp){
     for(const sn of sheets){
       const A=guGrid(wb.Sheets[sn]);const p=guParse(A);
       if(p.nf<3&&!p.g9.length)continue;
-      GU.items.push({id:Math.random().toString(36).slice(2),fname:f.name,sheet:sheets.length>1?sn:'',office:guBranchOf(f.name,sheets.length>1?sn:'',A),g:p.g,g9:p.g9,nf:p.nf,miss:p.miss,replace:false,done:null,err:null});
+      GU.items.push({id:Math.random().toString(36).slice(2),fname:f.name,sheet:sheets.length>1?sn:'',office:guBranchOf(f.name,sheets.length>1?sn:'',A),g:p.g,g9:p.g9,nf:p.nf,asOn:p.asOn,miss:p.miss,replace:false,done:null,err:null});
       added++;
     }
   }
@@ -1950,7 +1967,7 @@ function guList(){
   <div class="gscroll" style="margin-top:10px"><table><tr><th>File / sheet</th><th>Branch</th><th>Figures found</th><th>Deposit / Loan (কোটি)</th><th>Already in JBRS</th><th></th></tr>`;
   for(const it of GU.items){
     const ex=it.office&&GU.exist[it.office],dup=it.office&&cnt[it.office]>1;
-    const warn=[];if(!it.g['dep.a'])warn.push('deposit achievement missing');if(!it.g['adv.a'])warn.push('loan achievement missing');if(!it.g['h.name'])warn.push('branch head name missing');
+    const warn=[];if(it.asOn&&it.asOn.slice(0,7)!==GU.period)warn.push('file is for '+fmtD(it.asOn)+', not '+fmtPeriod(GU.period));if(!it.g['dep.a'])warn.push('deposit achievement missing');if(!it.g['adv.a'])warn.push('loan achievement missing');if(!it.g['h.name'])warn.push('branch head name missing');
     h+=`<tr><td class="small">${esc(it.fname)}${it.sheet?`<div class="muted">sheet: ${esc(it.sheet)}</div>`:''}</td>
     <td><select onchange="guSetOf('${it.id}',this.value)" ${it.done?'disabled':''} style="min-width:200px"><option value="">- choose -</option>${kids.map(k=>`<option value="${k.code}" ${it.office===k.code?'selected':''}>${k.code} - ${esc(k.name)}</option>`).join('')}<option value="${S.user.office}" ${it.office===S.user.office?'selected':''}>Area Office (own consolidated)</option></select>${dup?'<div class="small" style="color:#b00">Same branch chosen twice</div>':''}</td>
     <td class="small">${it.nf} cells${it.g9.length?', '+it.g9.length+' loan a/c':''}${warn.length?`<div style="color:#a60">${warn.join('; ')}</div>`:''}</td>
