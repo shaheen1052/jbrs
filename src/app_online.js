@@ -270,7 +270,7 @@ async function loadGrid(leaf,p){
   const n=kids.filter(k=>by[k.code]&&by[k.code].status==='SUBMITTED').length;
   let h=`<div class="note ${n===kids.length?'n-ok':'n-info'}"><b>${n} of ${kids.length}</b> branches have submitted for ${fmtPeriod(p)}.</div>
   <div class="bar">${isArea()&&leaf==='gl_branch'?`<button class="pri" onclick="go({page:'glup',period:'${p}'})">Upload branch data (Excel)</button>`:''}${isArea()?`<button class="pri" onclick="run(A.consolidate)" ${n?'':'disabled'}>Make consolidated report from submitted branches</button>`:''}
-  <button onclick="A.csv()" ${n?'':'disabled'}>Download all submitted branches (Excel)</button><button onclick="A.printSummary()" ${n?'':'disabled'}>Print branch-wise summary</button></div>
+  ${leaf==='gl_branch'&&!isBranch()?`<button onclick="run(gxAll)" ${n?'':'disabled'}>Download consolidated + all branches (Excel, report format)</button>`:''}<button onclick="A.csv()" ${n?'':'disabled'}>Download all submitted branches (Excel table)</button><button onclick="A.printSummary()" ${n?'':'disabled'}>Print branch-wise summary</button></div>
   <div class="gscroll"><table><tr><th>Code</th><th>Branch</th><th>Status</th><th>Last saved</th><th>Submitted</th><th></th></tr>`;
   for(const k of kids){const r=by[k.code];const st=r?r.status:'NONE';
     h+=`<tr><td>${esc(k.code)}</td><td class="bn">${esc(k.nameBn||k.name)}</td><td><span class="badge b-${st}">${STATUS_TXT[st]}</span>${r&&r.note&&st==='RETURNED'?`<div class="muted small">${esc(r.note)}</div>`:''}</td><td class="small">${r?fmtDT(r.updated):''}</td><td class="small">${r&&st==='SUBMITTED'?fmtDT(r.submitted):''}</td>
@@ -332,7 +332,7 @@ function pageReport(){
   const b=[];
   if(ed&&r.aedit)b.push(`<button class="pri" onclick="run(A.save)">Save changes</button>`,`<button onclick="go({page:'leaf',leaf:'gl_branch',period:'${r.period}'})">Back to branch status</button>`);
   else if(ed){b.push(`<button onclick="run(A.save)">Save</button>`,`<button class="pri" onclick="run(A.submit)">Save and submit${isArea()?' (final)':' to Area Office'}</button>`)}
-  b.push(`<button onclick="A.printCur()">Print</button>`);
+  b.push(`<button onclick="A.printCur()">Print</button>`);if(r.leaf==='gl_branch')b.push(`<button onclick="run(()=>gxOne(S.cur))">Download Excel</button>`);
   h+=`<div class="bar">${b.join('')}</div>`;
   if(ed&&!r.aedit){clearInterval(S.autoTimer);S.autoTimer=setInterval(()=>{if(S.dirty)run(()=>A.save(true))},60000)}
   return h;
@@ -405,7 +405,7 @@ A.loadView=async()=>{
   $('#vbody').outerHTML=`<div class="muted small"><a class="lk" onclick="go({page:'leaf',leaf:'${v.leaf}',period:'${v.period}'})">Back to branch status</a></div>
   <h2><span class="bn">${esc(office(v.office)?.nameBn||officeName(v.office))} &middot; এক নজরে &middot; ${bnPeriod(v.period)}</span></h2>
   <div class="note n-ok">Submitted on ${fmtDT(r.submitted)}.</div>${renderGlance(r,false)}
-  <div class="bar"><button onclick="A.printView()">Print</button>${r.status==='SUBMITTED'&&isArea()&&v.leaf==='gl_branch'?`<button class="pri" onclick="run(()=>A.aeOpen('${v.office}','${v.period}'))">Edit</button>`:''}${r.status==='SUBMITTED'&&!isBranch()?`<button class="dan" onclick="A.returnPrompt('${v.office}','${v.leaf}','${v.period}')">Return for correction</button>`:''}</div>`;
+  <div class="bar"><button onclick="A.printView()">Print</button>${v.leaf==='gl_branch'?`<button onclick="run(()=>gxOne(S.viewRep))">Download Excel</button>`:''}${r.status==='SUBMITTED'&&isArea()&&v.leaf==='gl_branch'?`<button class="pri" onclick="run(()=>A.aeOpen('${v.office}','${v.period}'))">Edit</button>`:''}${r.status==='SUBMITTED'&&!isBranch()?`<button class="dan" onclick="A.returnPrompt('${v.office}','${v.leaf}','${v.period}')">Return for correction</button>`:''}</div>`;
 };
 
 /* ---------- printing ---------- */
